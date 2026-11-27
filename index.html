@@ -25,6 +25,7 @@
     button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 
     .top {
+      flex-wrap: wrap;
       position: sticky; top: 0; z-index: 10; background: var(--felt); color: #fff;
       padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
       display: flex; align-items: center; gap: 10px;
@@ -119,12 +120,13 @@
   <header class="top">
     <button data-action="home">🀄 Mahjong Log</button>
     <span id="top-sub"></span>
+    <div id="dbg" style="flex-basis:100%;font:11px/1.35 ui-monospace,Menlo,monospace;background:rgba(0,0,0,.35);border-radius:6px;padding:4px 6px;white-space:pre-wrap;word-break:break-all;max-height:9.5em;overflow:hidden"></div>
   </header>
   <main id="app"></main>
   <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'my-mahjong-v1';
+const APP_VERSION = 'my-mahjong-v2';
 const STORE_KEY = 'mahjong-games-v1';
 const SESSION_KEY = 'mahjong-session-v1';
 
@@ -603,8 +605,25 @@ async function copyText(text) {
   }
 }
 
+// ── TEMP diagnostics (v2): on-screen log of taps/clicks/errors ─────────────
+const dbgLines = [];
+function dbg(msg) {
+  const vv = window.visualViewport;
+  dbgLines.push(`${new Date().toTimeString().slice(0, 8)} ${msg}`);
+  while (dbgLines.length > 7) dbgLines.shift();
+  const box = document.getElementById('dbg');
+  if (box) box.textContent = dbgLines.join('\n') + `\n[${APP_VERSION} ih=${innerHeight} vv=${vv ? Math.round(vv.height) : '-'} sy=${Math.round(scrollY)}]`;
+}
+const tgtName = t => { const el = t && t.closest ? t.closest('[data-action]') : null; return el ? el.dataset.action + (el.disabled ? '(disabled)' : '') : (t && t.tagName || '?'); };
+document.addEventListener('touchstart', e => { const p = e.touches[0]; dbg(`touchstart ${tgtName(e.target)} y=${Math.round(p.clientY)}`); }, { capture: true, passive: true });
+document.addEventListener('touchend', e => { const p = e.changedTouches[0]; dbg(`touchend ${tgtName(e.target)} y=${Math.round(p.clientY)}`); }, { capture: true, passive: true });
+document.addEventListener('click', e => dbg(`click ${tgtName(e.target)} y=${Math.round(e.clientY)}`), true);
+window.addEventListener('error', e => dbg('ERROR ' + e.message + ' @' + e.lineno));
+window.addEventListener('unhandledrejection', e => dbg('REJECT ' + (e.reason && e.reason.message || e.reason)));
+
 // ── Events ──────────────────────────────────────────────────────────────────
-document.addEventListener('click', async e => {
+document.addEventListener('click', e => { onAction(e).catch(err => dbg('ERR in handler: ' + err.message)); });
+async function onAction(e) {
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled || !el.dataset.action) return;
   const a = el.dataset.action, arg = el.dataset.arg;
@@ -637,7 +656,10 @@ document.addEventListener('click', async e => {
       draft.hand = sortHand([...draft.hand, arg]); render(); break;
     }
     case 'start-rm': draft.hand.splice(+arg, 1); render(); break;
-    case 'start-save': g.startHand = [...draft.hand]; persist(); openStage(g.id, nextStage(g)); break;
+    case 'start-save':
+      dbg(`save: draft=${draft && draft.hand.length} size=${handSize(g)}`);
+      g.startHand = [...draft.hand]; persist(); openStage(g.id, nextStage(g));
+      dbg('save done -> ' + view.stage); break;
 
     case 'blind': {
       draft.blind = +arg;
@@ -699,7 +721,7 @@ document.addEventListener('click', async e => {
       break;
     }
   }
-});
+}
 
 document.addEventListener('input', e => {
   const el = e.target;
