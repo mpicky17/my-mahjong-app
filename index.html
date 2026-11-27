@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Mahjong Log</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Mahjong Log" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <meta name="theme-color" content="#14532d" />
+  <style>
+    :root {
+      --felt: #14532d; --ivory: #fffdf5; --line: #e5e1d3; --ink: #1c1917;
+      --muted: #78716c; --accent: #f59e0b; --bg: #f4f1ea;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--ink); min-height: 100vh;
+    }
+    button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
+
+    .top {
+      position: sticky; top: 0; z-index: 10; background: var(--felt); color: #fff;
+      padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
+      display: flex; align-items: center; gap: 10px;
+    }
+    .top button { background: none; border: 0; color: #fff; font-weight: 700; font-size: 1.1rem; }
+    #top-sub { font-size: .8rem; opacity: .85; margin-left: auto; text-align: right; }
+
+    main { max-width: 560px; margin: 0 auto; padding: 12px 10px calc(env(safe-area-inset-bottom) + 120px); }
+
+    .section { background: #fff; border-radius: 12px; padding: 12px; margin-bottom: 10px; box-shadow: 0 1px 4px rgba(0,0,0,.06); }
+    .section h2 {
+      font-size: .78rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+      margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .stage-title { font-size: 1.15rem; font-weight: 700; margin: 2px 2px 10px; }
+    .stage-title small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); margin-top: 2px; }
+
+    /* Tiles */
+    .tiles { display: grid; grid-template-columns: repeat(9, 1fr); gap: 4px; }
+    .tile {
+      position: relative; aspect-ratio: 3 / 4; background: var(--ivory);
+      border: 1px solid #d6d1bf; border-bottom-width: 3px; border-radius: 6px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      line-height: 1; padding: 0; color: var(--c); transition: transform .08s;
+    }
+    .tile .m { font-size: 1.2rem; font-weight: 800; }
+    .tile .s { font-size: .48rem; font-weight: 700; margin-top: 3px; text-transform: uppercase; letter-spacing: .02em; opacity: .85; }
+    .tile:active { transform: scale(.93); }
+    .tile.sel { background: #fde68a; border-color: var(--accent); transform: translateY(-5px); }
+    .tile.off { opacity: .3; }
+    .tile .b {
+      position: absolute; top: -5px; right: -5px; background: var(--felt); color: #fff;
+      font-size: .6rem; font-weight: 700; border-radius: 8px; min-width: 15px; height: 15px; line-height: 15px; padding: 0 3px;
+    }
+    .empty { color: var(--muted); font-size: .85rem; padding: 6px 0; }
+
+    /* Buttons / inputs */
+    .btn { display: block; width: 100%; border: 0; border-radius: 10px; padding: 13px; font-weight: 700; font-size: 1rem; background: var(--felt); color: #fff; margin-top: 8px; }
+    .btn.sec { background: #e7e5e4; color: var(--ink); }
+    .btn:disabled { opacity: .45; }
+    .row { display: flex; gap: 8px; }
+    .row > * { flex: 1; }
+    .seg { display: flex; gap: 6px; flex-wrap: wrap; }
+    .seg button { flex: 1 1 0; padding: 10px 4px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font-weight: 700; }
+    .seg.wrap button { flex: 1 1 45%; }
+    .seg button.on { background: var(--felt); color: #fff; border-color: var(--felt); }
+    input[type=text], textarea { width: 100%; font: inherit; font-size: 16px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+    textarea { min-height: 60px; resize: vertical; }
+    label.fl { display: block; font-size: .8rem; color: var(--muted); margin: 10px 0 4px; }
+    label.fl:first-child { margin-top: 0; }
+    .hint { font-size: .8rem; color: var(--muted); margin-top: 6px; line-height: 1.35; }
+    .warnbox { background: #fef2f2; color: #991b1b; border-radius: 8px; padding: 8px 10px; font-size: .85rem; margin-bottom: 10px; }
+
+    /* Timeline */
+    .timeline { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 10px; }
+    .chip { border: 1px solid var(--line); background: #fff; border-radius: 14px; padding: 4px 9px; font-size: .75rem; font-weight: 600; color: var(--muted); }
+    .chip.done { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+    .chip.cur { background: var(--felt); color: #fff; border-color: var(--felt); }
+    .chip.bad { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+    .chip:disabled { opacity: .45; }
+    .tl-sep { font-size: .7rem; color: var(--muted); align-self: center; margin-left: 2px; }
+
+    /* Bottom action bar */
+    .bar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #fff; border-top: 1px solid var(--line);
+      padding: 4px 12px calc(env(safe-area-inset-bottom) + 10px);
+    }
+    .bar > * { max-width: 536px; margin-left: auto; margin-right: auto; }
+
+    /* Games list */
+    .game { display: flex; align-items: center; gap: 6px; padding: 10px 0; border-bottom: 1px solid #f0ede4; }
+    .game:last-child { border-bottom: 0; }
+    .game .info { flex: 1; min-width: 0; cursor: pointer; }
+    .game .t { font-weight: 700; font-size: .95rem; }
+    .game .d { font-size: .8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mini { border: 0; border-radius: 8px; padding: 8px 10px; font-size: .8rem; font-weight: 700; background: #e7e5e4; }
+    .mini.del { background: #fee2e2; color: #991b1b; }
+
+    .export-text { min-height: 50vh; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; white-space: pre; }
+    .preview { font-size: .8rem; color: var(--muted); margin-top: 8px; line-height: 1.4; }
+    .footer { text-align: center; color: var(--muted); font-size: .7rem; margin-top: 16px; }
+
+    #toast {
+      position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 90px); transform: translateX(-50%);
+      background: #1c1917; color: #fff; padding: 9px 14px; border-radius: 20px; font-size: .85rem;
+      opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; max-width: 90vw; text-align: center;
+    }
+    #toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <button data-action="home">🀄 Mahjong Log</button>
+    <span id="top-sub"></span>
+  </header>
+  <main id="app"></main>
+  <div id="toast"></div>
+
+<script>
+const APP_VERSION = 'my-mahjong-v1';
+const STORE_KEY = 'mahjong-games-v1';
+const SESSION_KEY = 'mahjong-session-v1';
+
+// ── Tiles ───────────────────────────────────────────────────────────────────
+const TILE_DEFS = [];
+const TILE = {};
+(function () {
+  const suits = [['B', 'Bam', 'Bams', '#15803d'], ['C', 'Crak', 'Cracks', '#b91c1c'], ['D', 'Dot', 'Dots', '#1d4ed8']];
+  for (const [s, sub, group, color] of suits)
+    for (let n = 1; n <= 9; n++) TILE_DEFS.push({ code: n + s, main: String(n), sub, group, color, max: 4 });
+  for (const w of ['N', 'E', 'W', 'S']) TILE_DEFS.push({ code: w, main: w, sub: 'Wind', group: 'Winds', color: '#292524', max: 4 });
+  TILE_DEFS.push({ code: 'RD', main: 'R', sub: 'Dragon', group: 'Dragons', color: '#b91c1c', max: 4 });
+  TILE_DEFS.push({ code: 'GD', main: 'G', sub: 'Dragon', group: 'Dragons', color: '#15803d', max: 4 });
+  TILE_DEFS.push({ code: 'WD', main: '0', sub: 'Soap', group: 'Dragons', color: '#1d4ed8', max: 4 });
+  TILE_DEFS.push({ code: 'F', main: '✿', sub: 'Flower', group: 'Flowers', color: '#b45309', max: 8 });
+  TILE_DEFS.push({ code: 'J', main: 'J', sub: 'Joker', group: 'Jokers', color: '#7c3aed', max: 8 });
+  TILE_DEFS.forEach((t, i) => { t.order = i; TILE[t.code] = t; });
+})();
+const GROUPS = ['Bams', 'Cracks', 'Dots', 'Winds', 'Dragons', 'Flowers', 'Jokers'];
+
+const sortHand = h => [...h].sort((a, b) => TILE[a].order - TILE[b].order);
+const countOf = (h, c) => h.reduce((n, x) => n + (x === c), 0);
+function removeTiles(hand, tiles) {
+  const h = [...hand], missing = [];
+  for (const t of tiles) { const i = h.indexOf(t); if (i < 0) missing.push(t); else h.splice(i, 1); }
+  return { hand: h, missing };
+}
+const fmtList = tiles => tiles.length ? sortHand(tiles).join(' ') : '—';
+function fmtGroups(hand) {
+  const s = sortHand(hand);
+  return GROUPS.map(g => { const ts = s.filter(c => TILE[c].group === g); return ts.length ? `${g}: ${ts.join(' ')}` : null; })
+    .filter(Boolean).join(' | ') || '(empty)';
+}
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmtDate = iso => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+
+// ── Game stages ─────────────────────────────────────────────────────────────
+const PASSES = {
+  C1R: { phase: '1st Charleston', n: 1, dir: 'Right',  chip: 'R' },
+  C1A: { phase: '1st Charleston', n: 2, dir: 'Across', chip: 'A' },
+  C1L: { phase: '1st Charleston', n: 3, dir: 'Left',   chip: 'L', blind: true },
+  C2L: { phase: '2nd Charleston', n: 1, dir: 'Left',   chip: 'L' },
+  C2A: { phase: '2nd Charleston', n: 2, dir: 'Across', chip: 'A' },
+  C2R: { phase: '2nd Charleston', n: 3, dir: 'Right',  chip: 'R', blind: true },
+  CT:  { phase: 'Courtesy pass', dir: 'Across', chip: 'Courtesy', courtesy: true },
+};
+const SEATS = { E: 'East', S: 'South', W: 'West', N: 'North' };
+const OUTCOMES = [['me', 'I won'], ['other', 'Someone else won'], ['wall', 'Wall game'], ['unfinished', 'Didn’t finish']];
+const OUTCOME_LABEL = Object.fromEntries(OUTCOMES);
+
+const handSize = g => g.seat === 'E' ? 14 : 13;
+function stageOrder(g) {
+  const o = ['setup', 'start', 'C1R', 'C1A', 'C1L', 'ask2'];
+  if (g.secondCharleston === true) o.push('C2L', 'C2A', 'C2R');
+  o.push('CT', 'end');
+  return o;
+}
+const passOrder = g => stageOrder(g).filter(s => PASSES[s]);
+function isComplete(g, s) {
+  if (s === 'setup') return !!g.seat;
+  if (s === 'start') return g.startHand.length === handSize(g);
+  if (s === 'ask2') return g.secondCharleston !== null;
+  if (PASSES[s]) return !!g.steps[s];
+  return false;
+}
+const nextStage = g => stageOrder(g).find(s => !isComplete(g, s));
+function reachable(g, s) {
+  const o = stageOrder(g), i = o.indexOf(s);
+  return i >= 0 && o.slice(0, i).every(x => isComplete(g, x));
+}
+function stageName(s) {
+  if (s === 'setup') return 'setup';
+  if (s === 'start') return 'starting hand';
+  if (s === 'ask2') return '2nd Charleston?';
+  if (s === 'end') return 'after Charleston';
+  const P = PASSES[s];
+  return P.courtesy ? 'courtesy pass' : `${P.phase} – ${P.dir}`;
+}
+
+// Replays the recorded passes to get the hand before/after each one.
+function computeHands(g) {
+  let hand = [...g.startHand];
+  const byStage = {};
+  for (const s of passOrder(g)) {
+    const st = g.steps[s];
+    if (!st) break;
+    const r = removeTiles(hand, st.passed);
+    const after = [...r.hand, ...st.received];
+    byStage[s] = { before: sortHand(hand), after: sortHand(after), missing: r.missing };
+    hand = after;
+  }
+  return { byStage, final: sortHand(hand) };
+}
+function handBefore(g, s) {
+  const { byStage } = computeHands(g);
+  let hand = sortHand(g.startHand);
+  for (const p of passOrder(g)) {
+    if (p === s) break;
+    if (byStage[p]) hand = byStage[p].after;
+  }
+  return hand;
+}
+function targetBefore(g, s) {
+  let t = g.targetHand || '';
+  for (const p of passOrder(g)) {
+    if (p === s) break;
+    const st = g.steps[p];
+    if (st && st.targetHand) t = st.targetHand;
+  }
+  return t;
+}
+
+// ── Storage ─────────────────────────────────────────────────────────────────
+function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; } }
+let games = load();
+function persist() { localStorage.setItem(STORE_KEY, JSON.stringify(games)); }
+const getGame = id => games.find(g => g.id === id);
+function newGame() {
+  const g = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    created: new Date().toISOString(), seat: null, targetHand: '', notes: '',
+    startHand: [], steps: {}, secondCharleston: null, ask2Note: '',
+    outcome: '', winningHand: '', finalNote: '',
+  };
+  games.unshift(g);
+  persist();
+  return g;
+}
+
+// ── View state ──────────────────────────────────────────────────────────────
+let view = { screen: 'list' };
+let draft = null; // in-progress edits for the current stage
+
+function saveSession() {
+  const v = view.screen === 'game' ? { screen: 'game', id: view.id, stage: view.stage } : { screen: 'list' };
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ view: v, draft })); } catch {}
+}
+
+function openStage(id, stage) {
+  const g = getGame(id);
+  view = { screen: 'game', id, stage };
+  draft = null;
+  if (stage === 'start') {
+    draft = { hand: sortHand(g.startHand) };
+  } else if (PASSES[stage]) {
+    const before = handBefore(g, stage);
+    const st = g.steps[stage];
+    const sel = [];
+    if (st) {
+      for (const c of st.passed) {
+        const i = before.findIndex((x, j) => x === c && !sel.includes(j));
+        if (i >= 0) sel.push(i);
+      }
+    }
+    draft = {
+      before, sel,
+      received: st ? [...st.received] : [],
+      blind: st ? st.blind || 0 : 0,
+      note: st ? st.note || '' : '',
+      target: (st && st.targetHand) || targetBefore(g, stage),
+    };
+  }
+  render();
+  window.scrollTo(0, 0);
+}
+
+const passNeed = stage => PASSES[stage].courtesy ? null : 3 - (PASSES[stage].blind ? draft.blind : 0);
+const passMax = stage => passNeed(stage) ?? 3;
+const draftAfter = () => [...draft.before.filter((_, i) => !draft.sel.includes(i)), ...draft.received];
+function passProblem(stage) {
+  const need = passNeed(stage);
+  if (need === null) {
+    return draft.sel.length === draft.received.length ? null
+      : `Passed ${draft.sel.length} but received ${draft.received.length} — must match`;
+  }
+  const parts = [];
+  if (draft.sel.length < need) parts.push(`Pick ${need - draft.sel.length} to pass`);
+  if (draft.received.length < need) parts.push(`add ${need - draft.received.length} received`);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+// ── Rendering ───────────────────────────────────────────────────────────────
+function tileHTML(code, { action = '', arg, sel, off, badge } = {}) {
+  const t = TILE[code];
+  return `<button class="tile${sel ? ' sel' : ''}${off ? ' off' : ''}" style="--c:${t.color}" data-action="${action}" data-arg="${esc(arg ?? code)}" aria-label="${code}">` +
+    `<span class="m">${t.main}</span><span class="s">${t.sub}</span>${badge ? `<span class="b">${badge}</span>` : ''}</button>`;
+}
+const handTilesHTML = (hand, action) => hand.length
+  ? `<div class="tiles">${hand.map((c, i) => tileHTML(c, { action, arg: i })).join('')}</div>`
+  : '<div class="empty">No tiles</div>';
+function paletteHTML(action, hand) {
+  return `<div class="tiles">${TILE_DEFS.map(t => {
+    const n = countOf(hand, t.code);
+    return tileHTML(t.code, { action, badge: n || '', off: n >= t.max });
+  }).join('')}</div>`;
+}
+
+function timelineHTML(g, cur) {
+  const { byStage } = computeHands(g);
+  let html = '', lastPhase = '';
+  for (const s of stageOrder(g)) {
+    const P = PASSES[s];
+    let sep = '';
+    if (P && !P.courtesy && P.phase !== lastPhase) sep = `<span class="tl-sep">${P.phase.slice(0, 3)}:</span>`;
+    if (P) lastPhase = P.phase;
+    const label = s === 'setup' ? 'Setup' : s === 'start' ? 'Start hand' : s === 'ask2' ? '2nd?' : s === 'end' ? 'End' : P.chip;
+    const bad = byStage[s] && byStage[s].missing.length;
+    const cls = s === cur ? 'cur' : bad ? 'bad' : isComplete(g, s) ? 'done' : '';
+    html += sep + `<button class="chip ${cls}" data-action="goto" data-arg="${s}" ${reachable(g, s) ? '' : 'disabled'}>${bad ? '⚠ ' : ''}${label}</button>`;
+  }
+  return `<div class="timeline">${html}</div>`;
+}
+
+function renderList() {
+  const rows = games.map(g => {
+    const n = nextStage(g);
+    const status = n === 'end' ? (g.outcome ? OUTCOME_LABEL[g.outcome] : 'Charleston done') : 'In progress: ' + stageName(n);
+    const target = targetBefore(g, 'end');
+    return `<div class="game">
+      <div class="info" data-action="open" data-arg="${g.id}">
+        <div class="t">${fmtDate(g.created)}${g.seat ? ' · ' + SEATS[g.seat] : ''}</div>
+        <div class="d">${esc(status)}${target ? ' · ' + esc(target) : ''}</div>
+      </div>
+      <button class="mini" data-action="export-one" data-arg="${g.id}">Export</button>
+      <button class="mini del" data-action="del" data-arg="${g.id}" aria-label="Delete">✕</button>
+    </div>`;
+  }).join('');
+  return `
+    <button class="btn" data-action="new" style="margin:0 0 10px">+ New game</button>
+    <div class="section">
+      <h2><span>Games (${games.length})</span>${games.length ? '<button class="mini" data-action="export-all">Export all</button>' : ''}</h2>
+      ${rows || `<div class="empty">No games yet. Tap <b>New game</b> when you sit down to play.
+        You’ll pick your seat, tap in your starting tiles, then log each Charleston pass.
+        When you’re done, Export creates a text log to paste into Claude, ChatGPT or Gemini.</div>`}
+    </div>
+    <div class="footer">${APP_VERSION}</div>`;
+}
+
+function renderSetup(g) {
+  return `
+    <div class="stage-title">Game setup<small>${fmtDate(g.created)}</small></div>
+    <div class="section">
+      <h2>Your seat</h2>
+      <div class="seg">${Object.entries(SEATS).map(([k, v]) =>
+        `<button class="${g.seat === k ? 'on' : ''}" data-action="seat" data-arg="${k}">${v}</button>`).join('')}</div>
+      <div class="hint">East is the dealer and starts with 14 tiles. Everyone else has 13.</div>
+    </div>
+    <div class="section">
+      <label class="fl">Game notes (optional)</label>
+      <textarea data-field="notes" placeholder="Card year, opponents, table rules…">${esc(g.notes)}</textarea>
+    </div>
+    <div class="bar"><button class="btn" data-action="setup-next" ${g.seat ? '' : 'disabled'}>${g.seat ? 'Continue' : 'Pick your seat'}</button></div>`;
+}
+
+function renderStart(g) {
+  const size = handSize(g), h = draft.hand;
+  const label = h.length === size ? 'Save starting hand' : h.length > size ? `Remove ${h.length - size}` : `Add ${size - h.length} more`;
+  return `
+    <div class="stage-title">Starting hand<small>${SEATS[g.seat]} · ${size} tiles</small></div>
+    <div class="section">
+      <h2><span>Your hand</span><span>${h.length}/${size}</span></h2>
+      ${h.length ? handTilesHTML(h, 'start-rm') + '<div class="hint">Tap a tile in your hand to remove it.</div>'
+        : '<div class="empty">Tap tiles below to add them.</div>'}
+    </div>
+    <div class="section"><h2>Add tiles</h2>${paletteHTML('start-add', h)}</div>
+    <div class="section">
+      <label class="fl">Target hand (optional)</label>
+      <input type="text" data-field="targetHand" value="${esc(g.targetHand)}" placeholder="e.g. 2468 #3, Consecutive Run #5" />
+    </div>
+    <div class="bar"><button class="btn" data-action="start-save" ${h.length === size ? '' : 'disabled'}>${label}</button></div>`;
+}
+
+function renderPass(g, s) {
+  const P = PASSES[s], need = passNeed(s), max = passMax(s);
+  const after = draftAfter();
+  const problem = passProblem(s);
+  const title = P.courtesy ? 'Courtesy pass · ACROSS' : `${P.phase} · Pass ${P.n} of 3 · ${P.dir.toUpperCase()}`;
+  const sub = P.courtesy ? 'Optional: 0–3 tiles, agreed with the player across from you.'
+    : P.blind ? 'Blind pass allowed on this pass.' : 'Pass 3 tiles.';
+  const blind = P.blind ? `
+    <div class="section">
+      <h2>Blind pass</h2>
+      <div class="seg">${[0, 1, 2, 3].map(k => `<button class="${draft.blind === k ? 'on' : ''}" data-action="blind" data-arg="${k}">${k}</button>`).join('')}</div>
+      <div class="hint">How many of the tiles coming to you did you pass on without looking? With ${draft.blind} blind, you pass ${3 - draft.blind} from your hand and keep ${3 - draft.blind} received.</div>
+    </div>` : '';
+  const passCount = need === null ? `${draft.sel.length} (0–3)` : `${draft.sel.length}/${need}`;
+  const handHTML = draft.before.length
+    ? `<div class="tiles">${draft.before.map((c, i) => tileHTML(c, { action: 'pass-tog', arg: i, sel: draft.sel.includes(i), off: c === 'J' })).join('')}</div>`
+    : '<div class="empty">No tiles</div>';
+  const recvHTML = draft.received.length
+    ? `<div class="tiles" style="margin-bottom:10px">${draft.received.map((c, i) => tileHTML(c, { action: 'recv-rm', arg: i })).join('')}</div>`
+    : '<div class="empty" style="margin-bottom:6px">Tap the tiles you received below.</div>';
+  const bar = P.courtesy
+    ? `<div class="row"><button class="btn sec" data-action="courtesy-none">No courtesy pass</button>
+       <button class="btn" data-action="pass-save" ${problem ? 'disabled' : ''}>${problem ? 'Counts must match' : 'Save'}</button></div>`
+    : `<button class="btn" data-action="pass-save" ${problem ? 'disabled' : ''}>${problem || 'Save pass'}</button>`;
+  return `
+    <div class="stage-title">${title}<small>${sub}</small></div>
+    ${blind}
+    <div class="section">
+      <h2><span>Tap tiles you passed</span><span>${passCount}</span></h2>
+      ${handHTML}
+      <div class="hint">Jokers can’t be passed. Tap again to unselect.</div>
+    </div>
+    <div class="section">
+      <h2><span>${P.blind && draft.blind ? 'Received &amp; kept' : 'Received'}</span><span>${draft.received.length}/${need === null ? draft.sel.length : max}</span></h2>
+      ${recvHTML}
+      ${paletteHTML('recv-add', after)}
+      <div class="preview"><b>Hand after (${after.length}):</b> ${esc(fmtGroups(after))}</div>
+    </div>
+    <div class="section">
+      <label class="fl">Target hand</label>
+      <input type="text" data-draft="target" value="${esc(draft.target)}" placeholder="What are you going for now?" />
+      <label class="fl">Note (optional)</label>
+      <textarea data-draft="note" placeholder="Why did you pass these?">${esc(draft.note)}</textarea>
+    </div>
+    <div class="bar">${bar}</div>`;
+}
+
+function renderAsk2(g) {
+  const { byStage } = computeHands(g);
+  const hand = byStage.C1L ? byStage.C1L.after : [];
+  return `
+    <div class="stage-title">Second Charleston?<small>After the 1st Charleston, any player can stop the 2nd.</small></div>
+    <div class="section"><h2><span>Hand after 1st Charleston</span><span>${hand.length}</span></h2>${handTilesHTML(hand, '')}</div>
+    <div class="section">
+      <label class="fl">Note (optional)</label>
+      <textarea data-field="ask2Note" placeholder="Did you want to keep going or stop? Why?">${esc(g.ask2Note)}</textarea>
+    </div>
+    <button class="btn" data-action="ask2" data-arg="yes">Yes, we did a 2nd Charleston</button>
+    <button class="btn sec" data-action="ask2" data-arg="no">No, it was stopped</button>`;
+}
+
+function renderEnd(g) {
+  const { byStage, final } = computeHands(g);
+  const bad = passOrder(g).filter(p => byStage[p] && byStage[p].missing.length);
+  return `
+    <div class="stage-title">After the Charleston<small>Target: ${esc(targetBefore(g, 'end')) || '—'}</small></div>
+    ${bad.length ? `<div class="warnbox">⚠ Some passes list tiles that weren’t in your hand (${bad.map(stageName).join(', ')}). Tap the red step above to fix it.</div>` : ''}
+    <div class="section"><h2><span>Hand going into play</span><span>${final.length}</span></h2>${handTilesHTML(final, '')}</div>
+    <div class="section">
+      <h2>Outcome</h2>
+      <div class="seg wrap">${OUTCOMES.map(([k, v]) => `<button class="${g.outcome === k ? 'on' : ''}" data-action="outcome" data-arg="${k}">${v}</button>`).join('')}</div>
+      <label class="fl">Winning hand (if known)</label>
+      <input type="text" data-field="winningHand" value="${esc(g.winningHand)}" placeholder="Who won and with what card hand" />
+      <label class="fl">Final notes / lessons</label>
+      <textarea data-field="finalNote" placeholder="What went well, what you’d change">${esc(g.finalNote)}</textarea>
+    </div>
+    <div class="section"><h2>Coming later</h2><div class="hint">Logging during play (draws, discards, exposures) will go here in a future version.</div></div>
+    <div class="bar"><div class="row"><button class="btn sec" data-action="home">All games</button><button class="btn" data-action="export-one">Export</button></div></div>`;
+}
+
+function renderGame() {
+  const g = getGame(view.id);
+  const s = view.stage;
+  let body;
+  if (s === 'setup') body = renderSetup(g);
+  else if (s === 'start') body = renderStart(g);
+  else if (s === 'ask2') body = renderAsk2(g);
+  else if (s === 'end') body = renderEnd(g);
+  else body = renderPass(g, s);
+  return timelineHTML(g, s) + body;
+}
+
+function renderExport() {
+  const text = buildExport(view.ids.map(getGame).filter(Boolean));
+  view.text = text;
+  return `
+    <div class="stage-title">Export<small>${view.ids.length} game${view.ids.length === 1 ? '' : 's'}. Paste into Claude, ChatGPT or Gemini.</small></div>
+    <div class="row" style="margin-bottom:10px">
+      <button class="btn" data-action="copy">Copy</button>
+      <button class="btn" data-action="share">Share</button>
+      <button class="btn sec" data-action="download">.txt</button>
+    </div>
+    <div class="section"><textarea class="export-text" readonly>${esc(text)}</textarea></div>
+    <button class="btn sec" data-action="back">Back</button>`;
+}
+
+function render() {
+  if (view.screen === 'game' && !getGame(view.id)) { view = { screen: 'list' }; draft = null; }
+  if (view.screen === 'game' && (view.stage === 'start' || PASSES[view.stage]) && !draft) return openStage(view.id, view.stage);
+  const app = document.getElementById('app');
+  app.innerHTML = view.screen === 'game' ? renderGame() : view.screen === 'export' ? renderExport() : renderList();
+  const g = view.screen === 'game' ? getGame(view.id) : null;
+  document.getElementById('top-sub').textContent = g ? `${g.seat ? SEATS[g.seat] + ' · ' : ''}${fmtDate(g.created)}` : '';
+  saveSession();
+}
+
+// ── Export ──────────────────────────────────────────────────────────────────
+function buildExport(list) {
+  const L = [];
+  const many = list.length > 1;
+  L.push('AMERICAN MAHJONG (NMJL) GAME LOG');
+  L.push(`Exported ${fmtDate(new Date().toISOString())} from Mahjong Log (${APP_VERSION}). ${list.length} game${many ? 's' : ''}.`);
+  L.push('');
+  L.push('HOW TO READ THIS');
+  L.push('Tile codes: 1B-9B = Bams, 1C-9C = Cracks, 1D-9D = Dots, N E W S = Winds, RD / GD = Red / Green Dragon, WD = White Dragon (Soap, also used as zero), F = Flower, J = Joker.');
+  L.push('Rules: American Mahjong with the NMJL card. Players start with 13 tiles (East, the dealer, has 14). The 1st Charleston is mandatory: pass 3 tiles Right, 3 Across, 3 Left. The last pass may be "blind", meaning some of the tiles being passed to me are passed on without looking. Any player may stop the optional 2nd Charleston: 3 Left, 3 Across, 3 Right (the last pass may be blind). Then there is an optional courtesy pass of 0-3 tiles with the player across. Jokers can never be passed.');
+  L.push('"Hand after" is my full hand after that pass. "Target" is the card hand I was aiming for at that point.');
+  L.push('');
+  L.push('PLEASE ANALYZE');
+  L.push('Using the NMJL card (ask me which year if it matters), please:');
+  L.push('1. Identify which card hands my starting tiles best supported.');
+  L.push('2. Judge whether my target hand choice was a good one.');
+  L.push('3. Evaluate each pass: what I kept vs. gave away, and what you would have passed instead.');
+  L.push('4. Comment on continuing or stopping the 2nd Charleston, and on the courtesy pass.');
+  L.push('5. Give me 3 concrete habits to improve.');
+  if (many) L.push('6. Point out patterns across these games.');
+
+  list.forEach((g, gi) => {
+    const { byStage, final } = computeHands(g);
+    L.push('');
+    L.push(`==== GAME ${gi + 1}: ${fmtDate(g.created)} ====`);
+    L.push(`Seat: ${g.seat ? SEATS[g.seat] : '(not set)'}${g.seat === 'E' ? ' (dealer, 14 tiles)' : ''}`);
+    if (g.notes) L.push(`Notes: ${g.notes}`);
+    L.push(`Starting target hand: ${g.targetHand || '(not recorded)'}`);
+    L.push(`Starting hand (${g.startHand.length}): ${fmtGroups(g.startHand)}`);
+
+    let phase = '';
+    for (const s of passOrder(g)) {
+      const st = g.steps[s];
+      if (!st) break;
+      const P = PASSES[s], r = byStage[s];
+      if (P.phase !== phase) { L.push(''); L.push(P.courtesy ? 'COURTESY PASS (Across)' : P.phase.toUpperCase()); phase = P.phase; }
+      if (P.courtesy) {
+        L.push(st.passed.length
+          ? `  ${st.passed.length} tile${st.passed.length === 1 ? '' : 's'}: Passed ${fmtList(st.passed)} | Received ${fmtList(st.received)}`
+          : '  No courtesy pass.');
+      } else {
+        let line = `  Pass ${P.n} - ${P.dir}${st.blind ? ` (blind ${st.blind})` : ''}: Passed ${fmtList(st.passed)}`;
+        if (st.blind) line += ` + ${st.blind} unseen tile${st.blind === 1 ? '' : 's'} passed on blind | Received & kept ${fmtList(st.received)}`;
+        else line += ` | Received ${fmtList(st.received)}`;
+        L.push(line);
+      }
+      if (st.passed.length || st.received.length) L.push(`     Hand after: ${fmtGroups(r.after)}`);
+      if (st.targetHand) L.push(`     New target: ${st.targetHand}`);
+      if (st.note) L.push(`     Note: ${st.note}`);
+      if (r.missing.length) L.push(`     [Log error: passed ${r.missing.join(' ')}, which wasn't in the hand]`);
+      if (s === 'C1L') {
+        const d = g.secondCharleston === true ? 'played' : g.secondCharleston === false ? 'STOPPED (not played)' : '(not recorded yet)';
+        L.push(`  2nd Charleston: ${d}${g.ask2Note ? ` | Note: ${g.ask2Note}` : ''}`);
+      }
+    }
+
+    const done = nextStage(g) === 'end';
+    L.push('');
+    if (!done) L.push(`(Log ends here: game was still at "${stageName(nextStage(g))}")`);
+    L.push(`${done ? 'Hand going into play' : 'Current hand'} (${final.length}): ${fmtGroups(final)}`);
+    L.push(`Final target: ${targetBefore(g, 'end') || '(not recorded)'}`);
+    L.push(`Outcome: ${OUTCOME_LABEL[g.outcome] || '(not recorded)'}`);
+    if (g.winningHand) L.push(`Winning hand: ${g.winningHand}`);
+    if (g.finalNote) L.push(`Final notes: ${g.finalNote}`);
+  });
+  return L.join('\n') + '\n';
+}
+
+// ── Toast ───────────────────────────────────────────────────────────────────
+let toastTimer;
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; }
+  catch {
+    const ta = document.querySelector('.export-text');
+    if (!ta) return false;
+    ta.removeAttribute('readonly'); ta.select(); ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    ta.setAttribute('readonly', ''); ta.blur();
+    return ok;
+  }
+}
+
+// ── Events ──────────────────────────────────────────────────────────────────
+document.addEventListener('click', async e => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.disabled || !el.dataset.action) return;
+  const a = el.dataset.action, arg = el.dataset.arg;
+  const g = view.screen === 'game' ? getGame(view.id) : null;
+  const stage = view.stage;
+
+  switch (a) {
+    case 'home': view = { screen: 'list' }; draft = null; render(); window.scrollTo(0, 0); break;
+    case 'new': openStage(newGame().id, 'setup'); break;
+    case 'open': openStage(arg, nextStage(getGame(arg))); break;
+    case 'del':
+      if (confirm('Delete this game? This can’t be undone.')) { games = games.filter(x => x.id !== arg); persist(); render(); }
+      break;
+    case 'export-one': { const back = view; view = { screen: 'export', ids: [arg || view.id], back }; render(); window.scrollTo(0, 0); break; }
+    case 'export-all': { const back = view; view = { screen: 'export', ids: [...games].reverse().map(x => x.id), back }; render(); window.scrollTo(0, 0); break; }
+    case 'back': {
+      const b = view.back || { screen: 'list' };
+      if (b.screen === 'game' && getGame(b.id)) openStage(b.id, b.stage); else { view = { screen: 'list' }; render(); }
+      break;
+    }
+    case 'goto': openStage(view.id, arg); break;
+
+    case 'seat': g.seat = arg; persist(); render(); break;
+    case 'setup-next': openStage(g.id, nextStage(g)); break;
+
+    case 'start-add': {
+      const t = TILE[arg];
+      if (draft.hand.length >= handSize(g)) return toast('Hand is full. Tap a tile in your hand to remove it.');
+      if (countOf(draft.hand, arg) >= t.max) return toast(`There are only ${t.max} ${arg} tiles.`);
+      draft.hand = sortHand([...draft.hand, arg]); render(); break;
+    }
+    case 'start-rm': draft.hand.splice(+arg, 1); render(); break;
+    case 'start-save': g.startHand = [...draft.hand]; persist(); openStage(g.id, nextStage(g)); break;
+
+    case 'blind': {
+      draft.blind = +arg;
+      const need = 3 - draft.blind;
+      draft.sel = draft.sel.slice(0, need);
+      draft.received = draft.received.slice(0, need);
+      render(); break;
+    }
+    case 'pass-tog': {
+      const i = +arg;
+      if (draft.before[i] === 'J') return toast('Jokers can’t be passed.');
+      const k = draft.sel.indexOf(i);
+      if (k >= 0) draft.sel.splice(k, 1);
+      else {
+        const max = passMax(stage);
+        if (draft.sel.length >= max) return toast(max === 0 ? 'All 3 were blind. Nothing passes from your hand.' : `You pass ${max} from your hand. Tap a selected tile to unselect it.`);
+        draft.sel.push(i);
+      }
+      render(); break;
+    }
+    case 'recv-add': {
+      const max = passMax(stage);
+      if (draft.received.length >= max) return toast(max === 0 ? 'All 3 were blind. You keep none.' : `You keep ${max} tile${max === 1 ? '' : 's'} on this pass. Tap one above to remove it.`);
+      if (countOf(draftAfter(), arg) >= TILE[arg].max) return toast(`There are only ${TILE[arg].max} ${arg} tiles.`);
+      draft.received.push(arg); render(); break;
+    }
+    case 'recv-rm': draft.received.splice(+arg, 1); render(); break;
+    case 'pass-save': {
+      if (passProblem(stage)) return;
+      const prev = targetBefore(g, stage), t = (draft.target || '').trim();
+      g.steps[stage] = {
+        passed: draft.sel.map(i => draft.before[i]),
+        received: [...draft.received],
+        blind: PASSES[stage].blind ? draft.blind : 0,
+        note: (draft.note || '').trim(),
+        targetHand: t && t !== prev ? t : '',
+      };
+      persist(); openStage(g.id, nextStage(g)); break;
+    }
+    case 'courtesy-none':
+      g.steps.CT = { passed: [], received: [], blind: 0, note: (draft.note || '').trim(), targetHand: '' };
+      persist(); openStage(g.id, nextStage(g)); break;
+    case 'ask2': g.secondCharleston = arg === 'yes'; persist(); openStage(g.id, nextStage(g)); break;
+    case 'outcome': g.outcome = g.outcome === arg ? '' : arg; persist(); render(); break;
+
+    case 'copy': toast(await copyText(view.text) ? 'Copied to clipboard' : 'Copy failed. Select the text and copy it manually.'); break;
+    case 'share':
+      if (navigator.share) {
+        try { await navigator.share({ title: 'Mahjong game log', text: view.text }); } catch (err) { if (err.name !== 'AbortError') toast('Share failed'); }
+      } else { toast(await copyText(view.text) ? 'Sharing isn’t supported here. Copied instead.' : 'Sharing isn’t supported here.'); }
+      break;
+    case 'download': {
+      const blob = new Blob([view.text], { type: 'text/plain' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = `mahjong-${new Date().toISOString().slice(0, 10)}.txt`;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      break;
+    }
+  }
+});
+
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.dataset.field && view.screen === 'game') {
+    const g = getGame(view.id);
+    if (g) { g[el.dataset.field] = el.value; persist(); }
+  } else if (el.dataset.draft && draft) {
+    draft[el.dataset.draft] = el.value; saveSession();
+  }
+});
+
+// ── Boot ────────────────────────────────────────────────────────────────────
+(function boot() {
+  try {
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY));
+    if (s && s.view && s.view.screen === 'game' && getGame(s.view.id)) {
+      view = s.view;
+      draft = s.draft || null;
+    }
+  } catch {}
+  render();
+})();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+</script>
+</body>
+</html>
