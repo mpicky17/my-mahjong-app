@@ -25,7 +25,6 @@
     button { font: inherit; color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; cursor: pointer; }
 
     .top {
-      flex-wrap: wrap;
       position: sticky; top: 0; z-index: 10; background: var(--felt); color: #fff;
       padding: calc(env(safe-area-inset-top) + 10px) 14px 10px;
       display: flex; align-items: center; gap: 10px;
@@ -120,13 +119,12 @@
   <header class="top">
     <button data-action="home">🀄 Mahjong Log</button>
     <span id="top-sub"></span>
-    <div id="dbg" style="flex-basis:100%;font:11px/1.35 ui-monospace,Menlo,monospace;background:rgba(0,0,0,.35);border-radius:6px;padding:4px 6px;white-space:pre-wrap;word-break:break-all;max-height:9.5em;overflow:hidden"></div>
   </header>
   <main id="app"></main>
   <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'my-mahjong-v3';
+const APP_VERSION = 'my-mahjong-v4';
 const STORE_KEY = 'mahjong-games-v1';
 const SESSION_KEY = 'mahjong-session-v1';
 
@@ -240,29 +238,57 @@ function targetBefore(g, s) {
 }
 
 // ── Storage ─────────────────────────────────────────────────────────────────
-function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; } }
-let games = load();
-function persist() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(games)); }
-  catch (err) {
-    dbg(`persist FAILED: ${err.name} (${JSON.stringify(games).length} chars)`);
-    dbgStorage();
-    toast('Couldn’t save: browser storage for this site is full.');
-    throw err;
-  }
+// Data lives in IndexedDB, not localStorage. localStorage is a ~5 MB pool shared by every app on
+// mpicky17.github.io, and another app's debug logs filled it (v1–v3 saves failed with
+// QuotaExceededError). IndexedDB has its own, far larger quota. localStorage is only a fallback.
+const DB_NAME = 'mahjong-log', DB_STORE = 'kv';
+const LS_KEYS = { games: STORE_KEY, session: SESSION_KEY };
+let useLocalStorage = false;
+let dbPromise = null;
+function openDB() {
+  if (!dbPromise) dbPromise = new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error('IndexedDB unavailable'));
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('IndexedDB blocked'));
+  });
+  return dbPromise;
 }
-// TEMP diagnostic: what's using this origin's localStorage (shared by all mpicky17.github.io apps)
-function dbgStorage() {
-  const rows = [];
-  let total = 0;
-  for (let i = 0; i < localStorage.length; i++) {
-    const k = localStorage.key(i), n = k.length + (localStorage.getItem(k) || '').length;
-    total += n; rows.push([k, n]);
-  }
-  rows.sort((a, b) => b[1] - a[1]);
-  const kb = n => (n * 2 / 1024).toFixed(0) + 'KB';
-  dbg(`LS total ${kb(total)} in ${rows.length} keys. Top: ` + rows.slice(0, 4).map(([k, n]) => `${k}=${kb(n)}`).join(', '));
+async function kvGet(key) {
+  if (useLocalStorage) return localStorage.getItem(LS_KEYS[key]);
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const r = db.transaction(DB_STORE).objectStore(DB_STORE).get(key);
+    r.onsuccess = () => resolve(r.result ?? null);
+    r.onerror = () => reject(r.error);
+  });
 }
+async function kvSet(key, value) {
+  if (useLocalStorage) return localStorage.setItem(LS_KEYS[key], value);
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = tx.onabort = () => reject(tx.error || new Error('write aborted'));
+  });
+}
+
+let games = [];
+let writeChain = Promise.resolve(); // serializes writes so an older snapshot never lands last
+let saveFailed = false;
+function queueWrite(key, value, critical) {
+  writeChain = writeChain.then(() => kvSet(key, value)).then(() => {
+    if (critical && saveFailed) { saveFailed = false; toast('Saved'); }
+  }).catch(err => {
+    console.error('save failed', key, err);
+    if (critical && !saveFailed) { saveFailed = true; toast(`Couldn’t save your game (${err && err.name || 'storage error'}).`); }
+  });
+  return writeChain;
+}
+const persist = () => queueWrite('games', JSON.stringify(games), true);
 const getGame = id => games.find(g => g.id === id);
 function newGame() {
   const g = {
@@ -282,7 +308,7 @@ let draft = null; // in-progress edits for the current stage
 
 function saveSession() {
   const v = view.screen === 'game' ? { screen: 'game', id: view.id, stage: view.stage } : { screen: 'list' };
-  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ view: v, draft })); } catch {}
+  queueWrite('session', JSON.stringify({ view: v, draft }), false);
 }
 
 function openStage(id, stage) {
@@ -625,24 +651,10 @@ async function copyText(text) {
   }
 }
 
-// ── TEMP diagnostics (v2): on-screen log of taps/clicks/errors ─────────────
-const dbgLines = [];
-function dbg(msg) {
-  const vv = window.visualViewport;
-  dbgLines.push(`${new Date().toTimeString().slice(0, 8)} ${msg}`);
-  while (dbgLines.length > 7) dbgLines.shift();
-  const box = document.getElementById('dbg');
-  if (box) box.textContent = dbgLines.join('\n') + `\n[${APP_VERSION} ih=${innerHeight} vv=${vv ? Math.round(vv.height) : '-'} sy=${Math.round(scrollY)}]`;
-}
-const tgtName = t => { const el = t && t.closest ? t.closest('[data-action]') : null; return el ? el.dataset.action + (el.disabled ? '(disabled)' : '') : (t && t.tagName || '?'); };
-document.addEventListener('touchstart', e => { const p = e.touches[0]; dbg(`touchstart ${tgtName(e.target)} y=${Math.round(p.clientY)}`); }, { capture: true, passive: true });
-document.addEventListener('touchend', e => { const p = e.changedTouches[0]; dbg(`touchend ${tgtName(e.target)} y=${Math.round(p.clientY)}`); }, { capture: true, passive: true });
-document.addEventListener('click', e => dbg(`click ${tgtName(e.target)} y=${Math.round(e.clientY)}`), true);
-window.addEventListener('error', e => dbg('ERROR ' + e.message + ' @' + e.lineno));
-window.addEventListener('unhandledrejection', e => dbg('REJECT ' + (e.reason && e.reason.message || e.reason)));
-
 // ── Events ──────────────────────────────────────────────────────────────────
-document.addEventListener('click', e => { onAction(e).catch(err => dbg('ERR in handler: ' + err.message)); });
+document.addEventListener('click', e => {
+  onAction(e).catch(err => { console.error(err); toast('Something went wrong: ' + err.message); });
+});
 async function onAction(e) {
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled || !el.dataset.action) return;
@@ -676,10 +688,7 @@ async function onAction(e) {
       draft.hand = sortHand([...draft.hand, arg]); render(); break;
     }
     case 'start-rm': draft.hand.splice(+arg, 1); render(); break;
-    case 'start-save':
-      dbg(`save: draft=${draft && draft.hand.length} size=${handSize(g)}`);
-      g.startHand = [...draft.hand]; persist(); openStage(g.id, nextStage(g));
-      dbg('save done -> ' + view.stage); break;
+    case 'start-save': g.startHand = [...draft.hand]; persist(); openStage(g.id, nextStage(g)); break;
 
     case 'blind': {
       draft.blind = +arg;
@@ -754,15 +763,35 @@ document.addEventListener('input', e => {
 });
 
 // ── Boot ────────────────────────────────────────────────────────────────────
-(function boot() {
-  try { dbgStorage(); } catch (err) { dbg('dbgStorage failed: ' + err.message); }
+(async function boot() {
+  const readLS = k => { try { return localStorage.getItem(k); } catch { return null; } };
+  let gamesRaw = null, sessionRaw = null;
   try {
-    const s = JSON.parse(localStorage.getItem(SESSION_KEY));
+    await openDB();
+    gamesRaw = await kvGet('games');
+    sessionRaw = await kvGet('session');
+    // One-time move of anything v1–v3 saved in localStorage, then free that space.
+    if (gamesRaw == null) {
+      const old = readLS(STORE_KEY);
+      if (old) { gamesRaw = old; await kvSet('games', old); }
+      if (sessionRaw == null) sessionRaw = readLS(SESSION_KEY);
+    }
+    try { localStorage.removeItem(STORE_KEY); localStorage.removeItem(SESSION_KEY); } catch {}
+  } catch (err) {
+    console.error('IndexedDB unavailable, falling back to localStorage', err);
+    useLocalStorage = true;
+    gamesRaw = readLS(STORE_KEY);
+    sessionRaw = readLS(SESSION_KEY);
+  }
+  try { games = JSON.parse(gamesRaw) || []; } catch { games = []; }
+  try {
+    const s = JSON.parse(sessionRaw);
     if (s && s.view && s.view.screen === 'game' && getGame(s.view.id)) {
       view = s.view;
       draft = s.draft || null;
     }
   } catch {}
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
 })();
 
