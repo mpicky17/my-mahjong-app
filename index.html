@@ -126,7 +126,7 @@
   <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'my-mahjong-v2';
+const APP_VERSION = 'my-mahjong-v3';
 const STORE_KEY = 'mahjong-games-v1';
 const SESSION_KEY = 'mahjong-session-v1';
 
@@ -242,7 +242,27 @@ function targetBefore(g, s) {
 // ── Storage ─────────────────────────────────────────────────────────────────
 function load() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || []; } catch { return []; } }
 let games = load();
-function persist() { localStorage.setItem(STORE_KEY, JSON.stringify(games)); }
+function persist() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(games)); }
+  catch (err) {
+    dbg(`persist FAILED: ${err.name} (${JSON.stringify(games).length} chars)`);
+    dbgStorage();
+    toast('Couldn’t save: browser storage for this site is full.');
+    throw err;
+  }
+}
+// TEMP diagnostic: what's using this origin's localStorage (shared by all mpicky17.github.io apps)
+function dbgStorage() {
+  const rows = [];
+  let total = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i), n = k.length + (localStorage.getItem(k) || '').length;
+    total += n; rows.push([k, n]);
+  }
+  rows.sort((a, b) => b[1] - a[1]);
+  const kb = n => (n * 2 / 1024).toFixed(0) + 'KB';
+  dbg(`LS total ${kb(total)} in ${rows.length} keys. Top: ` + rows.slice(0, 4).map(([k, n]) => `${k}=${kb(n)}`).join(', '));
+}
 const getGame = id => games.find(g => g.id === id);
 function newGame() {
   const g = {
@@ -735,6 +755,7 @@ document.addEventListener('input', e => {
 
 // ── Boot ────────────────────────────────────────────────────────────────────
 (function boot() {
+  try { dbgStorage(); } catch (err) { dbg('dbgStorage failed: ' + err.message); }
   try {
     const s = JSON.parse(localStorage.getItem(SESSION_KEY));
     if (s && s.view && s.view.screen === 'game' && getGame(s.view.id)) {
