@@ -124,7 +124,7 @@
   <div id="toast"></div>
 
 <script>
-const APP_VERSION = 'my-mahjong-v4';
+const APP_VERSION = 'my-mahjong-v5';
 const STORE_KEY = 'mahjong-games-v1';
 const SESSION_KEY = 'mahjong-session-v1';
 
@@ -176,7 +176,10 @@ const OUTCOMES = [['me', 'I won'], ['other', 'Someone else won'], ['wall', 'Wall
 const OUTCOME_LABEL = Object.fromEntries(OUTCOMES);
 
 const handSize = g => g.seat === 'E' ? 14 : 13;
+const numPlayers = g => g.players || 4;           // games from v1–v4 have no players field
+const charlestonPlayed = g => g.charleston !== false;
 function stageOrder(g) {
+  if (!charlestonPlayed(g)) return ['setup', 'start', 'end'];
   const o = ['setup', 'start', 'C1R', 'C1A', 'C1L', 'ask2'];
   if (g.secondCharleston === true) o.push('C2L', 'C2A', 'C2R');
   o.push('CT', 'end');
@@ -293,7 +296,7 @@ const getGame = id => games.find(g => g.id === id);
 function newGame() {
   const g = {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
-    created: new Date().toISOString(), seat: null, targetHand: '', notes: '',
+    created: new Date().toISOString(), seat: null, players: 4, charleston: true, targetHand: '', notes: '',
     startHand: [], steps: {}, secondCharleston: null, ask2Note: '',
     outcome: '', winningHand: '', finalNote: '',
   };
@@ -393,7 +396,7 @@ function renderList() {
     const target = targetBefore(g, 'end');
     return `<div class="game">
       <div class="info" data-action="open" data-arg="${g.id}">
-        <div class="t">${fmtDate(g.created)}${g.seat ? ' · ' + SEATS[g.seat] : ''}</div>
+        <div class="t">${fmtDate(g.created)}${g.seat ? ' · ' + SEATS[g.seat] : ''} · ${numPlayers(g)}P</div>
         <div class="d">${esc(status)}${target ? ' · ' + esc(target) : ''}</div>
       </div>
       <button class="mini" data-action="export-one" data-arg="${g.id}">Export</button>
@@ -419,6 +422,17 @@ function renderSetup(g) {
       <div class="seg">${Object.entries(SEATS).map(([k, v]) =>
         `<button class="${g.seat === k ? 'on' : ''}" data-action="seat" data-arg="${k}">${v}</button>`).join('')}</div>
       <div class="hint">East is the dealer and starts with 14 tiles. Everyone else has 13.</div>
+    </div>
+    <div class="section">
+      <h2>Players</h2>
+      <div class="seg">${[2, 3, 4].map(n =>
+        `<button class="${numPlayers(g) === n ? 'on' : ''}" data-action="players" data-arg="${n}">${n} players</button>`).join('')}</div>
+      <h2 style="margin-top:12px">Charleston</h2>
+      <div class="seg">
+        <button class="${charlestonPlayed(g) ? 'on' : ''}" data-action="charleston" data-arg="yes">Played</button>
+        <button class="${charlestonPlayed(g) ? '' : 'on'}" data-action="charleston" data-arg="no">Skipped</button>
+      </div>
+      <div class="hint">Skipped goes straight from your starting hand to the end of the game.</div>
     </div>
     <div class="section">
       <label class="fl">Game notes (optional)</label>
@@ -510,7 +524,7 @@ function renderEnd(g) {
   const { byStage, final } = computeHands(g);
   const bad = passOrder(g).filter(p => byStage[p] && byStage[p].missing.length);
   return `
-    <div class="stage-title">After the Charleston<small>Target: ${esc(targetBefore(g, 'end')) || '—'}</small></div>
+    <div class="stage-title">${charlestonPlayed(g) ? 'After the Charleston' : 'Game end (no Charleston)'}<small>Target:${esc(targetBefore(g, 'end')) || '—'}</small></div>
     ${bad.length ? `<div class="warnbox">⚠ Some passes list tiles that weren’t in your hand (${bad.map(stageName).join(', ')}). Tap the red step above to fix it.</div>` : ''}
     <div class="section"><h2><span>Hand going into play</span><span>${final.length}</span></h2>${handTilesHTML(final, '')}</div>
     <div class="section">
@@ -571,22 +585,26 @@ function buildExport(list) {
   L.push('HOW TO READ THIS');
   L.push('Tile codes: 1B-9B = Bams, 1C-9C = Cracks, 1D-9D = Dots, N E W S = Winds, RD / GD = Red / Green Dragon, WD = White Dragon (Soap, also used as zero), F = Flower, J = Joker.');
   L.push('Rules: American Mahjong with the NMJL card. Players start with 13 tiles (East, the dealer, has 14). The 1st Charleston is mandatory: pass 3 tiles Right, 3 Across, 3 Left. The last pass may be "blind", meaning some of the tiles being passed to me are passed on without looking. Any player may stop the optional 2nd Charleston: 3 Left, 3 Across, 3 Right (the last pass may be blind). Then there is an optional courtesy pass of 0-3 tiles with the player across. Jokers can never be passed.');
+  L.push('Each game lists how many players were at the table and whether the Charleston was played. Tables with fewer than 4 players may skip or change the Charleston.');
   L.push('"Hand after" is my full hand after that pass. "Target" is the card hand I was aiming for at that point.');
   L.push('');
   L.push('PLEASE ANALYZE');
   L.push('Using the NMJL card (ask me which year if it matters), please:');
   L.push('1. Identify which card hands my starting tiles best supported.');
   L.push('2. Judge whether my target hand choice was a good one.');
-  L.push('3. Evaluate each pass: what I kept vs. gave away, and what you would have passed instead.');
-  L.push('4. Comment on continuing or stopping the 2nd Charleston, and on the courtesy pass.');
-  L.push('5. Give me 3 concrete habits to improve.');
-  if (many) L.push('6. Point out patterns across these games.');
+  L.push('3. If the Charleston was played, evaluate each pass: what I kept vs. gave away, and what you would have passed instead.');
+  L.push('4. If it applies, comment on continuing or stopping the 2nd Charleston, and on the courtesy pass.');
+  L.push('5. Estimate my percentage chance of winning at each logged point: the starting hand, after each pass, and the hand going into play. Take the number of players into account (an average player wins roughly 1 in 4 games with 4 players, 1 in 3 with 3, 1 in 2 with 2, a bit less once wall games are counted). Show this as a table with columns Point | Win % | Main reason, and say whether each pass raised or lowered my chances.');
+  L.push('6. Give me 3 concrete habits to improve.');
+  if (many) L.push('7. Point out patterns across these games.');
 
   list.forEach((g, gi) => {
     const { byStage, final } = computeHands(g);
     L.push('');
     L.push(`==== GAME ${gi + 1}: ${fmtDate(g.created)} ====`);
+    L.push(`Players: ${numPlayers(g)}`);
     L.push(`Seat: ${g.seat ? SEATS[g.seat] : '(not set)'}${g.seat === 'E' ? ' (dealer, 14 tiles)' : ''}`);
+    if (!charlestonPlayed(g)) L.push('Charleston: SKIPPED (not played this game)');
     if (g.notes) L.push(`Notes: ${g.notes}`);
     L.push(`Starting target hand: ${g.targetHand || '(not recorded)'}`);
     L.push(`Starting hand (${g.startHand.length}): ${fmtGroups(g.startHand)}`);
@@ -679,6 +697,10 @@ async function onAction(e) {
     case 'goto': openStage(view.id, arg); break;
 
     case 'seat': g.seat = arg; persist(); render(); break;
+    case 'players': g.players = +arg; persist(); render(); break;
+    case 'charleston':
+      // Recorded passes are kept (just not shown) so switching back to Played restores them.
+      g.charleston = arg === 'yes'; persist(); render(); break;
     case 'setup-next': openStage(g.id, nextStage(g)); break;
 
     case 'start-add': {
